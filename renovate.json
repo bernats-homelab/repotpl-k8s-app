@@ -1,0 +1,26 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Updates of an app of the homelab (docs/adr/021): the shared preset, grouped by stack. No automerge here.",
+  "extends": ["github>Bemesko/homelab//renovate/default"],
+  "packageRules": [
+    {
+      "description": "The Nuxt stack moves together",
+      "groupName": "nuxt",
+      "matchPackageNames": ["nuxt", "/^@nuxt\\//", "vue", "/^@vite-pwa\\//"]
+    },
+    {
+      "description": "The OpenTelemetry SDK moves together (otel/package.json and the app's own packages)",
+      "groupName": "opentelemetry",
+      "matchPackageNames": ["/^@opentelemetry\\//"]
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Images pinned by digest in the Makefile (the Node image and the Playwright image, which must match @playwright/test)",
+      "customType": "regex",
+      "fileMatch": ["^Makefile$"],
+      "matchStrings": ["(?<depName>[a-z0-9./-]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
+      "datasourceTemplate": "docker"
+    }
+  ]
+}

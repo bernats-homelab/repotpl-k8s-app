@@ -1,15 +1,22 @@
-# Segredos descriptografados e chaves
+# Decrypted secrets and keys
 *.dec.yaml
 *.decrypted.*
 keys.txt
 *.agekey
 
-# Kubeconfigs (contêm o nome da tailnet e credenciais)
+# Kubeconfigs (they contain the tailnet name and credentials)
 kubeconfig
 kubeconfig*.yaml
 kubeconfig*.yml
 *.kubeconfig
 
-# Ferramentas
+# Tools
 .venv/
 .cache/
+
+# Node and Nuxt (the build runs in a container; these show up when it runs here)
+node_modules/
+.nuxt/
+.output/
+test-results/
+playwright-report/

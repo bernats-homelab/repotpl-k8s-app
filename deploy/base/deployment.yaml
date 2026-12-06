@@ -1,3 +1,6 @@
+# The app as the platform runs it (docs/adr/033). The platform gives the namespace, the database (the Secret
+# app-template-postgres-app), the sign-in and the telemetry settings (the ConfigMap app-template-otel, optional);
+# this file only says how the app runs. The image is the placeholder app-image: the platform sets its tag and digest.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,50 +14,51 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        # usuário `nginx` da imagem nginx-unprivileged; ajuste ao trocar a imagem
-        runAsUser: 101
-        runAsGroup: 101
+        runAsUser: 1000
+        runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: app
-          # Resolvido por `images:` na kustomization (digest gravado pelo release).
           image: app-image
-          env:
-            # Contrato de banco: sem o secret, o pod sobe assim mesmo (optional), como o e2e do
-            # repo central exige (ele sincroniza deploy/base quando não há Tailscale). O
-            # componente postgres-cnpg liga esta variável ao secret do CNPG, obrigatório.
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: app-template-db
-                  key: DATABASE_URL
-                  optional: true
           ports:
             - name: http
               containerPort: 8080
-          readinessProbe:
-            httpGet:
-              path: /healthz
-              port: http
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: app-template-postgres-app
+                  key: uri
+            - name: OTEL_SERVICE_NAME
+              value: app-template
+          envFrom:
+            # The telemetry settings (endpoint, resource attributes) come from the platform; without them the app runs.
+            - configMapRef:
+                name: app-template-otel
+                optional: true
+          # /healthz only says the process runs. /readyz answers 503 while the database does not, so the pod leaves the
+          # Service without being restarted (the database is not the app's fault).
           livenessProbe:
             httpGet:
               path: /healthz
               port: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
           resources:
             requests:
-              cpu: 10m
-              memory: 32Mi
+              cpu: 25m
+              memory: 96Mi
             limits:
-              cpu: 200m
-              memory: 128Mi
+              memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
           volumeMounts:
-            # pid e arquivos temporários do nginx (raiz somente leitura)
             - name: tmp
               mountPath: /tmp
       volumes:

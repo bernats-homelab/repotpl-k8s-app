@@ -3,7 +3,6 @@ kind: Service
 metadata:
   name: app-template
 spec:
-  selector: {}
   ports:
     - name: http
       port: 80
