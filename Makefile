@@ -38,9 +38,9 @@ validate: ## kubeconform and kube-linter on deploy/base
 install: ## npm ci in the Node container (node_modules stays in the repo, ignored by git)
 	$(NODE_RUN) npm ci
 
+# The stamp is touched in the container too: npm ci creates node_modules as root there, and the runner cannot touch it.
 node_modules: package-lock.json
-	$(MAKE) install
-	touch node_modules
+	$(NODE_RUN) sh -c 'npm ci && touch node_modules'
 
 unit: node_modules ## Unit tests
 	$(NODE_RUN) npm run test:unit
