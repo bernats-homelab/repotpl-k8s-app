@@ -8,7 +8,10 @@
     "build": "nuxt build",
     "test:unit": "node --test 'tests/unit/*.test.ts'",
     "test:architecture": "node --test 'tests/architecture/*.test.ts'",
-    "test:contract": "node --test 'tests/contract/*.test.ts'"
+    "test:contract": "node --test 'tests/contract/*.test.ts'",
+    "test:integration": "node --test 'tests/integration/*.test.ts'",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:architecture && npm run test:contract"
   },
   "engines": {
     "node": ">=22.18"

@@ -9,11 +9,17 @@ export PATH := $(HOME)/.local/bin:$(PATH)
 NODE_IMAGE := node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
 COMPOSE_PROJECT := app-template-dev
 NODE_RUN := docker run --rm -v $(CURDIR):/app -w /app $(NODE_IMAGE)
+# The integration tests and the e2e reach the dev Postgres on 127.0.0.1 (compose.yaml publishes it): host network.
+TEST_DATABASE_URL := postgres://app:app@127.0.0.1:5432/app
+INTEGRATION_RUN := docker run --rm --network host -v $(CURDIR):/app -w /app -e TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(NODE_IMAGE)
+# The Playwright image of the version in package.json (@playwright/test), pinned by digest; keep the two in step.
+E2E_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+E2E_RUN := docker run --rm --ipc=host --network host -v $(CURDIR):/app -w /app -e TEST_DATABASE_URL=$(TEST_DATABASE_URL) -e CI=1 $(E2E_IMAGE)
 DEV_RUN := docker run --rm -it --network $(COMPOSE_PROJECT)_default -v $(CURDIR):/app -w /app \
 	-e DATABASE_URL=postgres://app:app@db:5432/app -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318 \
 	-p 3000:3000 $(NODE_IMAGE)
 
-.PHONY: help deps lint validate install unit architecture contract test build build-app run db db-stop dev migrations-lock
+.PHONY: help deps lint validate install unit architecture contract integration e2e test build build-app run db db-stop dev migrations-lock
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -45,6 +51,12 @@ contract: node_modules ## The response shapes of the API
 
 migrations-lock: node_modules ## Lock the SQL of a new migration (never edit a published one)
 	$(NODE_RUN) node scripts/migrations-lock.mjs
+
+integration: build-app db ## The built server against a fresh database per test file (needs Docker for the Postgres)
+	$(INTEGRATION_RUN) npm run test:integration
+
+e2e: build-app db node_modules ## Playwright on the built server, phone-sized browser (Pixel 7), in the Playwright image
+	$(E2E_RUN) npx playwright test
 
 test: lint unit architecture contract validate ## Everything that runs without a database
 
