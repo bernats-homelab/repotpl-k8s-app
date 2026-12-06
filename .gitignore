@@ -13,3 +13,8 @@ kubeconfig*.yml
 # Ferramentas
 .venv/
 .cache/
+
+# Node and Nuxt (the build runs in a container; these show up when it runs here)
+node_modules/
+.nuxt/
+.output/
