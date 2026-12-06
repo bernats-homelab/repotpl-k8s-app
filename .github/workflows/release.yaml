@@ -18,6 +18,7 @@ jobs:
     uses: Bemesko/homelab/.github/workflows/lib-app-release.yaml@v1
     with:
       name: app-template
-      homelab-dispatch-client-id: ${{ vars.HOMELAB_DISPATCH_CLIENT_ID }}
+      # The template is not an app of the cluster: only the apps generated from it ask the homelab for their catalog entry.
+      homelab-dispatch-client-id: ${{ github.repository != 'bernats-homelab/repotpl-k8s-app' && vars.HOMELAB_DISPATCH_CLIENT_ID || '' }}
     secrets:
-      homelab-dispatch-private-key: ${{ secrets.HOMELAB_DISPATCH_PRIVATE_KEY }}
+      homelab-dispatch-private-key: ${{ github.repository != 'bernats-homelab/repotpl-k8s-app' && secrets.HOMELAB_DISPATCH_PRIVATE_KEY || '' }}
