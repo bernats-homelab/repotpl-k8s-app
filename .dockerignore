@@ -1,0 +1,11 @@
+.git
+.github
+.nuxt
+.output
+.cache
+node_modules
+otel/node_modules
+deploy
+scripts
+tests
+*.md

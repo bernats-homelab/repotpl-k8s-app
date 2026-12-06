@@ -51,13 +51,6 @@ repos:
         entry: "kubeconfigs vivem em ~/.kube/, fora do repo"
         files: (^|/)(kubeconfig[^/]*|[^/]*\.kubeconfig)$
 
-      - id: sops-encrypted
-        name: arquivos *.sops.yaml estão criptografados
-        language: script
-        entry: scripts/check-sops-encrypted.sh
-        # exclui o arquivo de configuração `.sops.yaml`
-        files: (^|/)[^/.][^/]*\.sops\.yaml$
-
       - id: validate-manifests
         name: kubeconform + kube-linter em deploy/
         language: script

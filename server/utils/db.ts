@@ -31,7 +31,7 @@ export function database(): Promise<Sql> {
   if (!ready) {
     const sql = connect()
     ready = migrate(sql as any, migrations, (msg, attrs) => log('info', msg, attrs))
-      .then(() => sql)
+      .then(() => instrumentarSql(sql))
       .catch((error) => {
         ready = undefined
         throw error
