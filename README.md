@@ -1,118 +1,65 @@
-# repotpl-k8s-app
+# App template (homelab, platform contract v1)
 
-Template de repositório para apps que rodam no cluster k3s do notebook, gerenciado pelo repo central [bernats-homelab/2026-kubernetes](https://github.com/bernats-homelab/2026-kubernetes).
+Template for an app that runs on the homelab's k3s cluster. It is a Nuxt 4 app with one Postgres, a notes list as an
+example, `/healthz` and `/readyz`, OpenTelemetry, and a PWA shell. The platform gives it the rest: the namespace, the
+Postgres and its backup, the Ingress, the sign-in, the probes and the SLO. The decision is
+[docs/adr/033](https://github.com/Bemesko/homelab/blob/main/docs/adr/033-app-platform-contract.md) of Bemesko/homelab.
 
-O repo da app tem o código, o `Dockerfile` e os manifests kustomize em `deploy/`. O repo central só declara uma Application do ArgoCD que aponta para uma **tag** deste repo, do mesmo jeito que ele fixa a versão dos charts de terceiros.
+## What the platform expects from this repository
+
+| Path | Use |
+| --- | --- |
+| `deploy/base/` | A Deployment and a Service named `app-template` (renamed by `scripts/init.sh`). Nothing else: no Ingress, no Secret, no Postgres. |
+| `deploy/base/kustomization.yaml` | No `images:` block. The placeholder image `app-image` is replaced by the platform with the tag and digest of the release. |
+| `DATABASE_URL` | Required. Read from the Secret `<name>-postgres-app`, key `uri`, which the platform creates. |
+| `ConfigMap <name>-otel` | Optional: the OpenTelemetry settings. The app reads them as environment variables. |
+| `GET /healthz` | Liveness: 200 while the process is up. It never touches the database. |
+| `GET /readyz` | Readiness: 200 when the database answers, 503 otherwise, with no body. |
+
+The contract is checked in CI by `lib-app-ci` of the homelab (`pipelines/scripts/check-app-contract.py`).
+
+## Start a new app
+
+1. Create a repository from this template (GitHub: *Use this template*), under `Bemesko` or `bernats-homelab`.
+2. Clone it and run `scripts/init.sh <name>` once. The name is a DNS label (`notes`, `my-app`). The script renames the
+   placeholder everywhere, adds the topic `homelab-managed` and removes itself. It prints the steps that follow.
+3. Commit and push to `main`, tag `v0.1.0` on `main`, and follow the printed steps: the branch rules of the homelab,
+   the first release, the public package, and the secrets if the app needs any.
+
+The homelab opens the pull request that puts the app on the cluster (the catalog file
+`kubernetes/apps/catalog/<name>.yaml`); a new app is onboarded once, then every release is a pull request of its own.
+
+## Develop
+
+Everything runs in containers: the laptop needs Docker, `make`, and the tools of `scripts/setup-tools.sh`
+(`make deps`).
+
+| Command | What it does |
+| --- | --- |
+| `make dev` | The app with hot reload on http://localhost:3000, against the dev Postgres and the collector of `compose.yaml`. |
+| `make test` | Lint (pre-commit), unit, architecture, contract and the manifests. No database needed. |
+| `make integration` | The built server against a fresh database per test file. |
+| `make e2e` | Playwright on the production build, in a phone-sized browser (Pixel 7). |
+| `make run` | The production image as the cluster runs it: read-only root, port 8080. |
+| `make migrations-lock` | Locks the SQL of a new migration. A published migration is never edited. |
+
+Migrations live in `server/db/migrations.ts` and run once at start-up, under an advisory lock, so several replicas
+can start together.
+
+## Release
+
+Push a tag `vX.Y.Z` on `main`. The workflow `release.yaml` calls the shared release of the homelab
+(`lib-app-release`): it builds `ghcr.io/<repository>:<tag>`, makes the GitHub Release and, if the dispatch variables
+are set, tells the homelab. Only the owner can create version tags (a ruleset).
+
+## Layout
 
 ```
-este repo                                      repo central (2026-kubernetes)
-  Dockerfile, app/                               kubernetes/apps/values.yaml
-  deploy/base           ◀── CI (sem tailnet)        apps:
-  deploy/overlays/tailscale ◀── notebook              <nome>:
-  release.yaml ──▶ ghcr.io/<repo>@sha256 ──▶ tag vX.Y.Z ◀── targetRevision: vX.Y.Z
-                                                 ArgoCD (AppProject homelab-apps) sincroniza
+app/            the client: one page (Nuxt, SPA)
+server/         the API, the probes, the database and the telemetry (Nitro)
+shared/         the contracts of the API, used by the tests
+deploy/base/    the manifests the platform renders (see above)
+otel/           the OpenTelemetry bootstrap, loaded before the server
+tests/          unit, architecture, contract, integration and e2e
+scripts/        init.sh, setup-tools.sh, validate-manifests.sh, migrations-lock.mjs
 ```
-
-## Criar uma app a partir do template
-
-1. **Novo repo:** em *Use this template* → *Create a new repository* na org `bernats-homelab`. Pode ser privado.
-2. **Inicializar** (no WSL, com `make deps` já rodado):
-   ```bash
-   scripts/init.sh <nome>     # nome DNS-1123: vira Deployment/Service e https://<nome>.<sua-tailnet>
-   pre-commit install
-   make test
-   ```
-   O CI falha enquanto o placeholder `app-template` existir em `deploy/` ou `app/`.
-
-   O script também adiciona o topic `homelab-managed` ao repo (o GitHub não copia topics nem regras do template). Se o `gh` não estiver autenticado, ele avisa e o comando é `gh repo edit <org>/<repo> --add-topic homelab-managed`. O repo só tem a `main` protegida depois do topic **e** de um `make github-apply` no repo central (ADR 020; vale só para repos públicos). A regra é leve de propósito: sem force push e sem deleção, para o `release.yaml` continuar publicando direto na `main`.
-3. **Código:** troque `app/`, `nginx.conf` e o `Dockerfile` pela sua aplicação. Mantenha:
-   - usuário não-root, com o `runAsUser` correspondente em `deploy/base/deployment.yaml`;
-   - porta `8080` e um endpoint `/healthz` (ou ajuste as probes e o teste do CI);
-   - imagem base por digest.
-4. **Primeiro release:** *Actions → release → Run workflow* na `main` com `v0.1.0`. O workflow publica `ghcr.io/<repo>:v0.1.0`, grava o digest em `deploy/base/kustomization.yaml`, comita na `main` e cria a tag e o GitHub Release.
-5. **Publicar no cluster:** PR no repo central adicionando a app em `kubernetes/apps/values.yaml`. O resumo do job de release mostra o trecho pronto:
-   ```yaml
-   apps:
-     <nome>:
-       repoURL: https://github.com/bernats-homelab/<repo>
-       targetRevision: v0.1.0
-   ```
-   Depois do merge, o ArgoCD cria o namespace `<nome>` e sincroniza `deploy/overlays/tailscale`.
-
-Para cada versão nova: rode o release com `vX.Y.Z` e abra o PR no central trocando o `targetRevision`.
-
-## O que o cluster espera deste repo
-
-| Caminho | Uso |
-|---|---|
-| `deploy/base` | Sincronizado no CI do central (sem Tailscale). Sem `namespace:`: ele vem da Application. Sem Ingress. |
-| `deploy/overlays/tailscale` | Sincronizado no notebook: `base` + Ingress `ingressClassName: tailscale`. |
-| `images: app-image` em `deploy/base/kustomization.yaml` | Sempre por digest, gravado pelo `release.yaml`. Não edite à mão. |
-| tags `vX.Y.Z` | O central só aceita tags semver (o `values.schema.json` dele valida). |
-
-As Applications de apps externas rodam no AppProject `homelab-apps`. Ele só aceita repos `bernats-homelab/*`, não permite recursos cluster-scoped (fora `Namespace`) e bloqueia os namespaces do sistema e da plataforma (`argocd`, `kube-system`, `tailscale`, `cnpg-system`, `immich`…). Um `ClusterRole`, CRD ou webhook neste repo falha no sync.
-
-Os manifests precisam passar no `kube-linter` (`.kube-linter.yaml`): probes, requests de CPU/memória, `runAsNonRoot`, `readOnlyRootFilesystem`, capabilities removidas. Precisa escrever em disco? Monte um `emptyDir`, como o `/tmp` do exemplo.
-
-## Banco de dados
-
-O app recebe o Postgres pela variável `DATABASE_URL`. Na `base` ela vem do secret opcional `<app>-db` (chave `DATABASE_URL`): sem ele o pod sobe assim mesmo, como o e2e do repo central exige.
-
-No notebook, o componente [`postgres-cnpg`](deploy/components/postgres-cnpg) cria um `Cluster` do CloudNativePG (1 instância, 1 Gi no disco do notebook) e liga `DATABASE_URL` ao secret que o CNPG gera (`<app>-db-app`, chave `uri`). Para usar, descomente `components:` em [deploy/overlays/tailscale/kustomization.yaml](deploy/overlays/tailscale/kustomization.yaml). As migrações ficam a cargo do app.
-
-## Backup do banco
-
-O componente [`postgres-backup`](deploy/components/postgres-backup) (depende de `postgres-cnpg`) liga o backup do CNPG pelo plugin Barman Cloud, como em todos os bancos do cluster (ADR 014 do repo central):
-
-- arquivamento contínuo do WAL e backup base diário às 02:00;
-- destino: RustFS no NAS, em `s3://cnpg/<app>/`;
-- janela de 14 dias para restore em qualquer ponto.
-
-Para ligar:
-
-1. No repo central, acrescente o usuário `cnpg-<app>` (valor aleatório de 40 caracteres) em `kubernetes/workloads/rustfs/cnpg-users.sops.yaml` (`sops` no WSL). O Job de provisionamento cria o usuário com acesso só a `s3://cnpg/<app>/`.
-2. Aqui, crie `deploy/overlays/tailscale/backup-s3.sops.yaml` com a mesma chave e criptografe **no lugar** (rode `sops` na raiz do repo, que é onde ele acha o `.sops.yaml`):
-   ```yaml
-   apiVersion: v1
-   kind: Secret
-   metadata:
-     name: <app>-db-s3
-   type: Opaque
-   stringData:
-     ACCESS_KEY_ID: cnpg-<app>
-     ACCESS_SECRET_KEY: <o mesmo valor do passo 1>
-   ```
-3. Liste o arquivo em `files:` de um `secret-generator.yaml` do overlay (como em [Segredos](#segredos)) e inclua `../../components/postgres-backup` em `components:`.
-4. Release e bump da `targetRevision` no repo central. O Postgres reinicia uma vez para ganhar o sidecar. O primeiro backup base sai às 02:00, mas o WAL já é arquivado desde a subida.
-
-Restaurar é criar um `Cluster` novo com `bootstrap.recovery` a partir do `ObjectStore` (`<app>-db-backup`, `serverName: <app>-db`); veja o README do repo central.
-
-## Segredos
-
-Os segredos são commitados criptografados (SOPS + age), e o ArgoCD os descriptografa com KSOPS usando a chave do cluster. O `.sops.yaml` já tem as chaves públicas do WSL (para editar) e do cluster (para sincronizar).
-
-1. Crie o Secret em texto claro, por exemplo `deploy/base/app-secret.sops.yaml` (`kind: Secret`, `stringData`), e criptografe **no lugar**:
-   ```bash
-   sops encrypt --in-place deploy/base/app-secret.sops.yaml
-   ```
-2. Liste o arquivo em `files:` de [deploy/base/secret-generator.yaml](deploy/base/secret-generator.yaml) e descomente `generators:` na kustomization.
-3. Para editar depois: `sops deploy/base/app-secret.sops.yaml`.
-
-O hook `sops-encrypted` barra arquivos descriptografados. No pre-commit e no CI, sem chave, o `scripts/ksops-stub.py` gera o Secret com valores placeholder só para validar a estrutura.
-
-## Repos privados
-
-- **Git:** o ArgoCD lê os repos da org com uma GitHub App, configurada no repo central. Confira se a App está instalada no repo novo (ou em *All repositories*).
-- **Imagens:** os pacotes GHCR de repos privados são privados. O k3s autentica no `ghcr.io` (`registries.yaml`, configurado pelo central), então não é preciso `imagePullSecret`.
-
-## Desenvolvimento
-
-| Comando | O que faz |
-|---|---|
-| `make deps` | Ferramentas com versão e sha256 fixados em `~/.local/bin` (as mesmas do central) |
-| `make test` | pre-commit: higiene, gitleaks, yamllint, shellcheck/shfmt, actionlint, sops, kubeconform + kube-linter |
-| `make build` | `docker build` local |
-
-O CI ([ci.yaml](.github/workflows/ci.yaml)) roda o mesmo pre-commit. Depois sobe um k3s no runner (mesma versão do notebook) com a imagem construída no job e confere que `deploy/base` fica Available e responde `/healthz`.
-
-O próprio template é o *smoke app* do e2e do repo central: o central sincroniza uma tag deste repo para provar o caminho repo externo → AppProject → Application.

@@ -6,6 +6,7 @@ SHELL := /usr/bin/env bash
 
 export PATH := $(HOME)/.local/bin:$(PATH)
 
+# Renovate updates this digest through the regex manager of renovate.json (the Dockerfile has its own).
 NODE_IMAGE := node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
 COMPOSE_PROJECT := app-template-dev
 NODE_RUN := docker run --rm -v $(CURDIR):/app -w /app $(NODE_IMAGE)
@@ -13,6 +14,7 @@ NODE_RUN := docker run --rm -v $(CURDIR):/app -w /app $(NODE_IMAGE)
 TEST_DATABASE_URL := postgres://app:app@127.0.0.1:5432/app
 INTEGRATION_RUN := docker run --rm --network host -v $(CURDIR):/app -w /app -e TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(NODE_IMAGE)
 # The Playwright image of the version in package.json (@playwright/test), pinned by digest; keep the two in step.
+# Keep this image equal to the version of @playwright/test in package.json.
 E2E_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
 E2E_RUN := docker run --rm --ipc=host --network host -v $(CURDIR):/app -w /app -e TEST_DATABASE_URL=$(TEST_DATABASE_URL) -e CI=1 $(E2E_IMAGE)
 DEV_RUN := docker run --rm -it --network $(COMPOSE_PROJECT)_default -v $(CURDIR):/app -w /app \

@@ -1,24 +1,21 @@
-# Contexto
+# AGENTS.md
 
-App publicada no cluster k3s do notebook pelo repo central `bernats-homelab/2026-kubernetes` (ArgoCD app-of-apps). Este repo tem código, `Dockerfile` e kustomize em `deploy/`. O central só declara a Application (`apps.<nome>` em `kubernetes/apps/values.yaml`), fixada numa tag `vX.Y.Z` deste repo.
+Guidance for agents and contributors working in this repository (an app generated from the homelab template).
 
-# Estrutura
-
-- `deploy/base`: Deployment + Service, sem `namespace:` e sem Ingress (é o que o CI do central sincroniza)
-- `deploy/overlays/tailscale`: base + Ingress `ingressClassName: tailscale` (notebook)
-- `.github/workflows/release.yaml`: único jeito de gerar versão (imagem → digest na kustomization → tag)
-- `scripts/`: cópias dos scripts de validação do central (`kustomize-build.sh`, `ksops-stub.py`, `check-sops-encrypted.sh`)
-
-# Restrições
-
-- Imagens sempre por digest: a base no `Dockerfile` e a da app em `images:` (só o `release.yaml` altera)
-- Ferramentas com versão + sha256 em `scripts/setup-tools.sh` (mesmas versões do central)
-- Nunca versionar o nome da tailnet (`*.ts.net`), hostname, usuário ou kubeconfig
-- Segredos só em `*.sops.yaml` criptografados no caminho final (o `.sops.yaml` escolhe WSL + cluster). Nunca usar a chave de teste do CI do central
-- Só recursos namespaced (AppProject `homelab-apps`): nada de ClusterRole, CRD, webhook ou namespace do sistema
-- Manifests passam no `.kube-linter.yaml`: probes, requests, `runAsNonRoot`, `readOnlyRootFilesystem`, `drop: [ALL]`
-
-# Testes
-
-- `make test` (WSL): pre-commit completo, incluindo kubeconform + kube-linter de `deploy/`
-- CI `e2e`: k3s no runner, imagem do próprio job, `deploy/base` Available + `/healthz`
+- The contract is in [docs/adr/033](https://github.com/Bemesko/homelab/blob/main/docs/adr/033-app-platform-contract.md)
+  of Bemesko/homelab. `deploy/base` is the only deployment: never add an Ingress, a Secret, a Postgres, an overlay or
+  an `images:` block there. The platform owns them.
+- Everything runs in containers (`make`). Do not install Node or Postgres on the machine, and do not use a
+  `docker.io` image without a digest. The Node image digest is the same in the Dockerfile and the Makefile.
+- The schema changes only by a new migration in `server/db/migrations.ts`. Run `make migrations-lock` to lock it; never
+  edit a migration that was published.
+- Postgres is used only in `server/utils/db.ts`; the environment is read only where the architecture tests allow it.
+  Run `make test` and `make integration` before a change is done.
+- Telemetry follows the contract: `OTEL_SERVICE_NAME` names the app, logs are JSON lines with `trace_id`, and the
+  spans are named by their operation (`GET /api/notes`, `SELECT note`). Do not add a second exporter.
+- Secrets are never committed. The platform gives the database URL; anything else goes through the homelab's
+  `scripts/app-secrets.sh`, on the control node.
+- Versions: the Renovate of the homelab updates `package.json`, the Dockerfile, the Makefile and the workflows. Do not
+  bump images by hand, and keep the Playwright image equal to the version of `@playwright/test`.
+- Releases are version tags `vX.Y.Z` on `main`, created by the owner. Do not move a published tag.
+- The code, the comments, the names and the docs are in English.

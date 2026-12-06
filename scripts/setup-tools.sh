@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Instala as ferramentas deste repo em ~/.local/bin com versão e sha256 fixados
-# (subset de scripts/setup-control-node.sh do repo central; mesmas versões).
-#   setup-tools.sh               -> tudo (WSL e job lint do CI)
-#   setup-tools.sh kustomize ... -> só as ferramentas pedidas (outros jobs do CI)
+# Installs the tools of this repository into ~/.local/bin, with pinned versions and sha256
+# (a subset of scripts/setup-control-node.sh of Bemesko/homelab; the same versions).
+#   setup-tools.sh               -> everything (the laptop and the CI)
+#   setup-tools.sh kustomize ... -> only the tools named (the other CI jobs)
 set -euo pipefail
 
 readonly BIN_DIR="${HOME}/.local/bin"
 
-# --- versões fixadas (atualize versão + sha256 juntos) -----------------------
+# --- pinned versions (change a version and its sha256 together) ------------
 readonly PRE_COMMIT_VERSION="4.7.0"
 readonly KUBECONFORM_VERSION="v0.8.0"
 readonly KUBECONFORM_SHA256="9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
@@ -33,7 +33,7 @@ install_bin() {
   if [[ -f "${stamp}" && -x "${BIN_DIR}/${name}" ]]; then
     return 0
   fi
-  log "instalando ${name} ${version}"
+  log "installing ${name} ${version}"
   local tmp
   tmp="$(mktemp -d)"
   download "${url}" "${sha}" "${tmp}/artifact"
@@ -50,7 +50,7 @@ install_bin() {
 install_tool() {
   case "$1" in
     pre-commit)
-      # pipx próprio: ignora instalações pré-existentes (ex.: /opt/pipx dos runners do GitHub)
+      # Its own pipx home: ignores existing installs (for example /opt/pipx on the GitHub runners)
       PIPX_HOME="${HOME}/.local/share/pipx" PIPX_BIN_DIR="${BIN_DIR}" \
         pipx install --force "pre-commit==${PRE_COMMIT_VERSION}" >/dev/null
       ;;
@@ -70,7 +70,7 @@ install_tool() {
         "${KUSTOMIZE_SHA256}" kustomize
       ;;
     *)
-      echo "ferramenta desconhecida: $1" >&2
+      echo "unknown tool: $1" >&2
       exit 2
       ;;
   esac
@@ -78,20 +78,20 @@ install_tool() {
 
 main() {
   if [[ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]]; then
-    echo "Rode no WSL (Ubuntu x86_64) ou em um runner Linux." >&2
+    echo "Run on Linux x86_64 (Ubuntu) or on a Linux runner." >&2
     exit 1
   fi
   mkdir -p "${BIN_DIR}"
   case ":${PATH}:" in
     *":${BIN_DIR}:"*) ;;
-    *) echo "Adicione ${BIN_DIR} ao PATH (ex.: no ~/.bashrc)." >&2 ;;
+    *) echo "Add ${BIN_DIR} to PATH (for example in ~/.bashrc)." >&2 ;;
   esac
   export PATH="${BIN_DIR}:${PATH}"
 
   local tools=("$@")
   if [[ ${#tools[@]} -eq 0 ]]; then
     tools=(pre-commit kubeconform kube-linter kustomize)
-    log "pacotes apt"
+    log "apt packages"
     sudo apt-get update -qq
     sudo apt-get install -y -qq curl git jq make pipx python3 python3-yaml >/dev/null
   fi
@@ -100,7 +100,7 @@ main() {
   for tool in "${tools[@]}"; do
     install_tool "${tool}"
   done
-  log "pronto"
+  log "done"
 }
 
 main "$@"

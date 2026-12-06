@@ -1,45 +1,64 @@
 #!/usr/bin/env bash
-# Prepara um repo gerado a partir do template: troca o placeholder `app-template`
-# pelo nome da app em deploy/ e app/ e aponta a imagem para o GHCR deste repo.
-#   scripts/init.sh <nome>
-# O nome (DNS-1123) vira Deployment/Service, label e host na tailnet
-# (https://<nome>.<sua-tailnet>). Use o mesmo nome como chave em `apps:` no repo central.
+# Turns the template into an app: every tracked file that says `app-template` says the app's name now, the topic
+# `homelab-managed` goes on the repository, and this script removes itself. Run it once, in the new repository.
+#   scripts/init.sh <name>
+# The name is a DNS-1123 label: it becomes the Deployment, the Service, the service.name of the telemetry and the
+# catalog file of the homelab (kubernetes/apps/catalog/<name>.yaml). Nothing is committed here: review, then commit.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly REPO_ROOT
-readonly PLACEHOLDER="app-template"
+readonly TEMPLATE_REPO="bernats-homelab/repotpl-k8s-app"
+readonly TOPIC="homelab-managed"
+readonly PLACEHOLDER="app-""template"
 
 name="${1:-}"
 if ! [[ "${name}" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
-  echo "uso: $0 <nome>   (minúsculas, números e '-', até 63 caracteres)" >&2
+  echo "usage: $0 <name>   (lowercase letters, digits and '-', at most 63 characters)" >&2
   exit 2
 fi
 
-cd "${REPO_ROOT}"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 repo="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##' | tr '[:upper:]' '[:lower:]')"
-if [[ "${repo}" == "bernats-homelab/repotpl-k8s-app" ]]; then
-  echo "Rode no repo gerado a partir do template, não no próprio template." >&2
+if [[ "${repo}" == "${TEMPLATE_REPO}" ]]; then
+  echo "Run this in the repository generated from the template, not in the template itself." >&2
   exit 1
 fi
 
-mapfile -t files < <(git grep -l "${PLACEHOLDER}" -- deploy app || true)
+mapfile -t files < <(git grep -l -F "${PLACEHOLDER}" || true)
 if [[ ${#files[@]} -gt 0 ]]; then
   sed -i "s/${PLACEHOLDER}/${name}/g" "${files[@]}"
+  echo "renamed ${PLACEHOLDER} to ${name} in ${#files[@]} files"
 fi
 
-# Imagem deste repo; o digest real entra no primeiro release (workflow release.yaml).
-scripts/set-image.sh "ghcr.io/${repo}:unreleased"
-
-# O GitHub não copia topics do template. O topic `homelab-managed` coloca o repo no escopo das regras
-# da `main` (OpenTofu no repo central, ADR 020): sem ele o repo fica sem proteção.
-readonly TOPIC="homelab-managed"
+# GitHub does not copy topics from the template. The topic puts the repository under the rulesets of the homelab
+# (OpenTofu in Bemesko/homelab, docs/adr/020), so the main branch is protected only once it is there.
 if command -v gh >/dev/null 2>&1 && gh repo edit "${repo}" --add-topic "${TOPIC}" >/dev/null 2>&1; then
-  echo "OK: topic '${TOPIC}' adicionado a ${repo}."
+  echo "topic ${TOPIC} added to ${repo}"
 else
-  echo "ATENÇÃO: adicione o topic à mão: gh repo edit ${repo} --add-topic ${TOPIC}" >&2
+  echo "could not add the topic: run  gh repo edit ${repo} --add-topic ${TOPIC}" >&2
 fi
 
-echo "OK: app '${name}' (imagem ghcr.io/${repo})."
-echo "Próximos passos: commit + push, depois Actions → release → version v0.1.0."
-echo "Proteção da main: no repo central, 'make github-apply' (no Pi) aplica as regras ao repo com o topic."
+rm -f "$0"
+
+cat <<NEXT
+
+Done: the app is ${name} (image ghcr.io/${repo}).
+
+Next steps:
+  1. Review the diff, then commit and push to main:
+       git add -A && git commit -m "Initialise ${name} from the template" && git push origin main
+  2. On the control node (the Raspberry Pi) in Bemesko/homelab: make github-apply
+     (applies the branch rules to the repository now that it has the topic, docs/adr/020).
+  3. Tag the first release on main (only the owner can create v*.*.* tags):
+       git tag v0.1.0 && git push origin v0.1.0
+     The workflow release.yaml builds the image and makes the GitHub Release.
+  4. Once, after the first release: make the package public in GitHub (Packages > ${name} > Change visibility),
+     so the cluster can pull it without credentials.
+  5. If the app needs secrets beyond DATABASE_URL (which the platform gives), on the control node:
+       scripts/app-secrets.sh ${name}
+     from Bemesko/homelab. The Postgres and its backup come from the platform, not from this repository.
+  6. For the homelab to open the onboarding pull request by itself, set the repository variable
+     HOMELAB_DISPATCH_CLIENT_ID and the secret HOMELAB_DISPATCH_PRIVATE_KEY (the bemesko-homelab-dispatch App).
+     Without them, the release still happens and the summary shows the catalog entry to add by hand.
+  7. Renovate reads renovate.json here once it runs on this repository: the homelab's Renovate job selects repositories
+     by the topic (docs/adr/021). Install the Renovate GitHub App for the owner of the repository first.
+NEXT
